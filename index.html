@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Guess — you doodle, the AI blurts</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Patrick+Hand&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --paper: #f4ead7;
+    --paper-2: #efe2c9;
+    --ink: #1f1b16;
+    --ink-soft: #4a4036;
+    --line: #d9c8a8;
+    --accent: #ff5436;
+    --accent-2: #1e9e8a;
+    --gold: #f2b705;
+    --shadow: rgba(31, 27, 22, 0.18);
+    --sans: 'Space Grotesk', system-ui, sans-serif;
+    --hand: 'Patrick Hand', 'Space Grotesk', cursive;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background:
+      radial-gradient(120% 120% at 0% 0%, #fbf3e2 0%, var(--paper) 45%, var(--paper-2) 100%);
+    color: var(--ink);
+    font-family: var(--sans);
+    overflow: hidden;
+  }
+
+  /* faint paper grid */
+  body::before {
+    content: "";
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size: 28px 28px;
+    opacity: 0.32;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrap {
+    position: relative;
+    z-index: 1;
+    height: 100%;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 18px clamp(12px, 3vw, 28px) 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* ---------- header ---------- */
+  header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .logo {
+    font-family: var(--hand);
+    font-size: clamp(34px, 6vw, 52px);
+    line-height: 0.9;
+    letter-spacing: 1px;
+    transform: rotate(-3deg);
+    color: var(--ink);
+    position: relative;
+  }
+  .logo b { color: var(--accent); }
+  .logo::after {
+    content: "";
+    position: absolute; left: -2px; right: -6px; bottom: -6px; height: 7px;
+    background: var(--gold);
+    border-radius: 40% 60% 55% 45%;
+    transform: rotate(-1.2deg);
+    opacity: 0.85; z-index: -1;
+  }
+  .tag {
+    font-size: 13px; color: var(--ink-soft); max-width: 320px;
+    transform: translateY(-4px);
+  }
+
+  .modes { display: flex; gap: 8px; }
+  .modes button, .pill {
+    font-family: var(--sans); font-weight: 600; font-size: 13px;
+    border: 2px solid var(--ink); background: #fffaf0; color: var(--ink);
+    padding: 8px 14px; border-radius: 999px; cursor: pointer;
+    box-shadow: 2px 2px 0 var(--ink);
+    transition: transform .08s ease, box-shadow .08s ease, background .15s;
+  }
+  .modes button:hover { transform: translate(-1px,-1px); box-shadow: 3px 3px 0 var(--ink); }
+  .modes button:active { transform: translate(2px,2px); box-shadow: 0 0 0 var(--ink); }
+  .modes button.active { background: var(--accent); color: #fff; }
+
+  /* ---------- main grid ---------- */
+  .stage {
+    flex: 1; min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 16px;
+  }
+
+  /* canvas card */
+  .board {
+    position: relative;
+    background: #fffdf8;
+    border: 3px solid var(--ink);
+    border-radius: 18px;
+    box-shadow: 8px 8px 0 var(--shadow);
+    display: flex; flex-direction: column;
+    min-height: 0; overflow: hidden;
+  }
+  .board-top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 10px 14px;
+    border-bottom: 2px dashed var(--line);
+    flex-wrap: wrap;
+  }
+  .prompt {
+    font-family: var(--hand); font-size: 22px; display: flex; align-items: center; gap: 10px;
+  }
+  .prompt .word {
+    background: var(--ink); color: var(--paper); padding: 2px 12px; border-radius: 8px;
+    letter-spacing: 1px; text-transform: lowercase;
+  }
+  .prompt .word.win { background: var(--accent-2); }
+  .board-stats { display: flex; gap: 14px; align-items: center; font-weight: 600; font-size: 14px; }
+  .board-stats .stat span { color: var(--ink-soft); font-weight: 500; }
+
+  .canvas-host { position: relative; flex: 1; min-height: 0; }
+  canvas#pad {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    touch-action: none; cursor: crosshair; display: block;
+  }
+  .hint {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; color: #c8b48c; font-family: var(--hand); font-size: 30px;
+    text-align: center; transition: opacity .3s;
+  }
+
+  .tools {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+    border-top: 2px dashed var(--line); flex-wrap: wrap;
+  }
+  .tool {
+    border: 2px solid var(--ink); background: #fffaf0; border-radius: 10px;
+    width: 40px; height: 40px; cursor: pointer; display: grid; place-items: center;
+    box-shadow: 2px 2px 0 var(--ink); transition: transform .08s, box-shadow .08s;
+    font-size: 18px;
+  }
+  .tool:hover { transform: translate(-1px,-1px); box-shadow: 3px 3px 0 var(--ink); }
+  .tool:active { transform: translate(2px,2px); box-shadow: 0 0 0 var(--ink); }
+  .tool.active { background: var(--accent); color:#fff; }
+  .sizes { display: flex; gap: 8px; align-items: center; margin-left: 4px; }
+  .swatch {
+    border-radius: 50%; background: var(--ink); cursor: pointer; border: 2px solid transparent;
+    transition: transform .1s;
+  }
+  .swatch:hover { transform: scale(1.15); }
+  .swatch.active { border-color: var(--accent); }
+  .grow { flex: 1; }
+  .btn {
+    font-family: var(--sans); font-weight: 700; font-size: 14px;
+    border: 2px solid var(--ink); background: var(--gold); color: var(--ink);
+    padding: 9px 18px; border-radius: 12px; cursor: pointer;
+    box-shadow: 3px 3px 0 var(--ink); transition: transform .08s, box-shadow .08s;
+  }
+  .btn:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 var(--ink); }
+  .btn:active { transform: translate(3px,3px); box-shadow: 0 0 0 var(--ink); }
+
+  /* ---------- AI panel ---------- */
+  .ai {
+    background: #fffdf8;
+    border: 3px solid var(--ink);
+    border-radius: 18px;
+    box-shadow: 8px 8px 0 var(--shadow);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .ai-head {
+    padding: 14px 16px 10px; border-bottom: 2px dashed var(--line);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .bot {
+    width: 38px; height: 38px; border-radius: 11px; background: var(--ink); color: var(--paper);
+    display: grid; place-items: center; font-size: 20px; flex: none;
+    box-shadow: 2px 2px 0 var(--accent);
+  }
+  .ai-head h2 { margin: 0; font-size: 15px; letter-spacing: .3px; }
+  .ai-head p { margin: 1px 0 0; font-size: 12px; color: var(--ink-soft); }
+
+  .blurt {
+    margin: 14px 16px 6px; padding: 14px 16px; min-height: 70px;
+    background: var(--paper); border: 2px solid var(--ink); border-radius: 14px;
+    position: relative; font-family: var(--hand); font-size: 26px; line-height: 1.1;
+    display: flex; align-items: center;
+  }
+  .blurt::after {
+    content: ""; position: absolute; left: 26px; bottom: -11px;
+    width: 18px; height: 18px; background: var(--paper);
+    border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink);
+    transform: rotate(45deg);
+  }
+  .blurt.pulse { animation: pop .25s ease; }
+  @keyframes pop { 0%{ transform: scale(.97) } 50%{ transform: scale(1.02) } 100%{ transform: scale(1) } }
+  .blurt em { color: var(--accent); font-style: normal; }
+
+  .guesses { padding: 14px 16px 16px; overflow-y: auto; flex: 1; }
+  .glist { display: flex; flex-direction: column; gap: 9px; }
+  .grow-item {
+    display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px;
+    font-size: 14px;
+  }
+  .grow-item .rank { font-family: var(--hand); font-size: 17px; color: var(--ink-soft); text-align: center; }
+  .grow-item .label { font-weight: 600; text-transform: lowercase; }
+  .grow-item .bar { grid-column: 2 / 4; height: 9px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 2px; }
+  .grow-item .bar > i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .4s ease; }
+  .grow-item.top .label { color: var(--accent); }
+  .grow-item.target { }
+  .grow-item.target .label::after { content: " 🎯"; }
+  .pct { font-variant-numeric: tabular-nums; color: var(--ink-soft); font-size: 12px; }
+
+  /* loading / status */
+  .status {
+    margin: 0 16px 14px; font-size: 12px; color: var(--ink-soft);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); flex: none; }
+  .dot.ready { background: var(--accent-2); }
+  .dot.err { background: var(--accent); }
+  .dot.loading { animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .bar-load { height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; flex: 1; }
+  .bar-load > i { display: block; height: 100%; width: 0; background: var(--accent-2); transition: width .3s; }
+
+  /* win toast */
+  .toast {
+    position: fixed; left: 50%; top: 22%; transform: translate(-50%, -20px);
+    background: var(--accent-2); color: #fff; border: 3px solid var(--ink);
+    padding: 16px 26px; border-radius: 16px; box-shadow: 6px 6px 0 var(--shadow);
+    font-family: var(--hand); font-size: 30px; z-index: 50;
+    opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+    text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast small { display:block; font-family: var(--sans); font-size: 13px; font-weight:600; opacity:.9; margin-top:4px;}
+
+  @media (max-width: 860px) {
+    body { overflow: auto; }
+    .wrap { height: auto; min-height: 100%; }
+    .stage { grid-template-columns: 1fr; }
+    .canvas-host { height: 46vh; }
+    .ai { min-height: 320px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">Gue<b>ss</b></div>
+      <div class="tag">You doodle — the AI blurts real-time guesses, Pictionary-style. 100% on-device vision.</div>
+    </div>
+    <div class="modes">
+      <button id="mChallenge" class="active">🎯 Challenge</button>
+      <button id="mFree">✏️ Freestyle</button>
+    </div>
+  </header>
+
+  <div class="stage">
+    <!-- drawing board -->
+    <section class="board">
+      <div class="board-top">
+        <div class="prompt" id="promptBox">
+          <span>draw:</span> <span class="word" id="targetWord">…</span>
+        </div>
+        <div class="board-stats">
+          <div class="stat"><span>time</span> <b id="timer">0.0s</b></div>
+          <div class="stat"><span>solved</span> <b id="score">0</b></div>
+        </div>
+      </div>
+      <div class="canvas-host">
+        <canvas id="pad"></canvas>
+        <div class="hint" id="hint">start drawing…</div>
+      </div>
+      <div class="tools">
+        <button class="tool active" id="tPen" title="Pen">✏️</button>
+        <button class="tool" id="tErase" title="Eraser">⌫</button>
+        <div class="sizes" id="sizes"></div>
+        <div class="grow"></div>
+        <button class="tool" id="tUndo" title="Undo">↶</button>
+        <button class="btn" id="tClear">Clear</button>
+        <button class="btn" id="tSkip" style="background:var(--accent);color:#fff">Skip ⏭</button>
+      </div>
+    </section>
+
+    <!-- AI panel -->
+    <aside class="ai">
+      <div class="ai-head">
+        <div class="bot">🤖</div>
+        <div>
+          <h2>The Guesser</h2>
+          <p>thinking out loud as you draw</p>
+        </div>
+      </div>
+      <div class="blurt" id="blurt">warming up my eyes…</div>
+      <div class="guesses">
+        <div class="glist" id="glist"></div>
+      </div>
+      <div class="status">
+        <span class="dot loading" id="statusDot"></span>
+        <div class="bar-load"><i id="loadBar"></i></div>
+        <span id="statusText" style="white-space:nowrap">loading model…</span>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import {
+  AutoTokenizer, CLIPTextModelWithProjection,
+  AutoProcessor, CLIPVisionModelWithProjection,
+  RawImage, env
+} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.6';
+
+env.allowLocalModels = false;
+
+/* ---------------- vocabulary ---------------- */
+const LABELS = [
+  "cat","dog","fish","bird","tree","house","car","sun","moon","star",
+  "flower","apple","banana","clock","key","umbrella","guitar","hat","shoe","eye",
+  "hand","heart","snake","spider","butterfly","bee","boat","airplane","train","bicycle",
+  "rocket","lightning bolt","cloud","rainbow","mountain","bridge","ladder","chair","table","cup",
+  "bottle","book","pencil","scissors","hammer","saw","light bulb","camera","phone","computer",
+  "lamp","candle","crown","ring","glasses","mushroom","cactus","leaf","ice cream","cake",
+  "pizza","donut","hamburger","hot dog","fork","anchor","skull","ghost","pumpkin","snowman",
+  "penguin","owl","fox","rabbit","elephant","giraffe","lion","frog","turtle","whale",
+  "octopus","crab","dinosaur","horse","cow","pig","duck","sword","balloon","envelope",
+  "wheel","door","window","tent","traffic light","cactus"
+];
+const TEMPLATES = [
+  l => `a doodle of a ${l}`,
+  l => `a simple black-and-white line drawing of a ${l}`,
+  l => `a child's sketch of a ${l}`,
+];
+const MODEL_ID = 'Xenova/clip-vit-base-patch32';
+
+/* ---------------- drawing engine ---------------- */
+const pad = document.getElementById('pad');
+const host = pad.parentElement;
+const ctx = pad.getContext('2d', { willReadFrequently: true });
+let strokes = [];           // [{size, erase, pts:[{x,y}]}]
+let cur = null;
+let drawing = false;
+let dirty = false;
+let lastDraw = 0;
+let penSize = 6;
+let erasing = false;
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+function fitCanvas() {
+  const r = host.getBoundingClientRect();
+  pad.width = Math.max(1, Math.floor(r.width * DPR));
+  pad.height = Math.max(1, Math.floor(r.height * DPR));
+  redraw();
+}
+function cssToCanvas(e) {
+  const r = pad.getBoundingClientRect();
+  const cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+  const cy = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
+  return { x: cx / r.width, y: cy / r.height }; // normalized 0..1
+}
+function redraw() {
+  ctx.fillStyle = '#fffdf8';
+  ctx.fillRect(0, 0, pad.width, pad.height);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const s of strokes) drawStroke(s);
+  if (cur) drawStroke(cur);
+}
+function drawStroke(s) {
+  const pts = s.pts;
+  if (!pts.length) return;
+  ctx.strokeStyle = s.erase ? '#fffdf8' : '#22201b';
+  ctx.lineWidth = s.size * DPR * (s.erase ? 2.6 : 1);
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x * pad.width, pts[0].y * pad.height);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x * pad.width, pts[i].y * pad.height);
+  if (pts.length === 1) ctx.lineTo(pts[0].x * pad.width + 0.1, pts[0].y * pad.height + 0.1);
+  ctx.stroke();
+}
+function startDraw(e) {
+  e.preventDefault();
+  drawing = true;
+  cur = { size: penSize, erase: erasing, pts: [cssToCanvas(e)] };
+  document.getElementById('hint').style.opacity = 0;
+  redraw();
+}
+function moveDraw(e) {
+  if (!drawing) return;
+  e.preventDefault();
+  cur.pts.push(cssToCanvas(e));
+  redraw();
+  dirty = true; lastDraw = performance.now();
+}
+function endDraw() {
+  if (!drawing) return;
+  drawing = false;
+  if (cur) strokes.push(cur);
+  cur = null;
+  dirty = true; lastDraw = performance.now();
+}
+pad.addEventListener('pointerdown', startDraw);
+pad.addEventListener('pointermove', moveDraw);
+window.addEventListener('pointerup', endDraw);
+pad.addEventListener('touchstart', startDraw, { passive: false });
+pad.addEventListener('touchmove', moveDraw, { passive: false });
+window.addEventListener('touchend', endDraw);
+window.addEventListener('resize', fitCanvas);
+
+/* tools */
+const tPen = document.getElementById('tPen');
+const tErase = document.getElementById('tErase');
+tPen.onclick = () => { erasing = false; tPen.classList.add('active'); tErase.classList.remove('active'); };
+tErase.onclick = () => { erasing = true; tErase.classList.add('active'); tPen.classList.remove('active'); };
+document.getElementById('tUndo').onclick = () => { strokes.pop(); redraw(); dirty = true; lastDraw = performance.now(); };
+document.getElementById('tClear').onclick = () => clearBoard();
+function clearBoard() {
+  strokes = []; cur = null; redraw(); dirty = false;
+  document.getElementById('hint').style.opacity = 1;
+  renderGuesses([]); setBlurt("hmm, blank canvas…");
+}
+const sizesEl = document.getElementById('sizes');
+[4, 7, 12, 20].forEach((s, i) => {
+  const d = document.createElement('div');
+  d.className = 'swatch' + (s === 6 || i === 1 ? ' active' : '');
+  d.style.width = d.style.height = (8 + i * 5) + 'px';
+  d.onclick = () => { penSize = s; [...sizesEl.children].forEach(c => c.classList.remove('active')); d.classList.add('active'); };
+  sizesEl.appendChild(d);
+});
+
+/* ---------------- model ---------------- */
+let textEmbeds = null;       // [{label, vec:Float32Array}]
+let processor = null, visionModel = null;
+let ready = false;
+const statusDot = document.getElementById('statusDot');
+const statusText = document.getElementById('statusText');
+const loadBar = document.getElementById('loadBar');
+
+function setStatus(text, cls) {
+  statusText.textContent = text;
+  statusDot.className = 'dot ' + (cls || '');
+}
+const fileProg = {};
+function onProgress(p) {
+  if (p.status === 'progress' && p.total) {
+    fileProg[p.file] = p.loaded / p.total;
+    const vals = Object.values(fileProg);
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    loadBar.style.width = Math.min(100, avg * 100) + '%';
+  }
+}
+function l2(arr) {
+  let n = 0; for (const v of arr) n += v * v; n = Math.sqrt(n) || 1;
+  const o = new Float32Array(arr.length); for (let i = 0; i < arr.length; i++) o[i] = arr[i] / n; return o;
+}
+
+async function loadWeights(device) {
+  const opts = { dtype: 'q8', device, progress_callback: onProgress };
+  const tokenizer = await AutoTokenizer.from_pretrained(MODEL_ID);
+  const textModel = await CLIPTextModelWithProjection.from_pretrained(MODEL_ID, opts);
+  processor = await AutoProcessor.from_pretrained(MODEL_ID);
+  visionModel = await CLIPVisionModelWithProjection.from_pretrained(MODEL_ID, opts);
+  return { tokenizer, textModel };
+}
+
+async function loadModel() {
+  let wantGPU = false;
+  try { wantGPU = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch {}
+
+  let tokenizer, textModel;
+  if (wantGPU) {
+    setStatus('downloading model (webgpu)…', 'loading');
+    try { ({ tokenizer, textModel } = await loadWeights('webgpu')); }
+    catch (e) { console.warn('webgpu load failed, falling back to wasm', e); }
+  }
+  if (!textModel) {
+    setStatus('downloading model (cpu)…', 'loading');
+    ({ tokenizer, textModel } = await loadWeights('wasm'));
+  }
+
+  setStatus('encoding vocabulary…', 'loading');
+
+  // Build all prompt strings, encode in chunks, average templates per label.
+  const all = [];
+  for (const l of LABELS) for (const t of TEMPLATES) all.push(t(l));
+  const dim = 512;
+  const sums = LABELS.map(() => new Float32Array(dim));
+  let idx = 0;
+  const CHUNK = 48;
+  for (let i = 0; i < all.length; i += CHUNK) {
+    const batch = all.slice(i, i + CHUNK);
+    const inp = tokenizer(batch, { padding: true, truncation: true });
+    const { text_embeds } = await textModel(inp);
+    const rows = text_embeds.tolist();
+    for (const row of rows) {
+      const labelIdx = Math.floor(idx / TEMPLATES.length);
+      const nv = l2(row);
+      const s = sums[labelIdx];
+      for (let k = 0; k < dim; k++) s[k] += nv[k];
+      idx++;
+    }
+    loadBar.style.width = (60 + 40 * (i / all.length)) + '%';
+  }
+  textEmbeds = LABELS.map((label, i) => ({ label, vec: l2(sums[i]) }));
+
+  ready = true;
+  loadBar.style.width = '100%';
+  setStatus('ready · on-device', 'ready');
+  setBlurt("ok, show me what you've got!");
+}
+
+async function classify() {
+  if (!ready) return null;
+  const image = await RawImage.fromCanvas
+    ? await RawImage.fromCanvas(pad)
+    : new RawImage(new Uint8ClampedArray(ctx.getImageData(0,0,pad.width,pad.height).data), pad.width, pad.height, 4);
+  const inputs = await processor(image.rgb ? image.rgb() : image);
+  const { image_embeds } = await visionModel(inputs);
+  const iv = l2(image_embeds.tolist()[0]);
+  const scored = textEmbeds.map(({ label, vec }) => {
+    let dot = 0; for (let k = 0; k < iv.length; k++) dot += iv[k] * vec[k];
+    return { label, sim: dot };
+  });
+  // softmax over scaled sims for displayable confidence
+  const scale = 100;
+  const max = Math.max(...scored.map(s => s.sim));
+  let z = 0;
+  for (const s of scored) { s.e = Math.exp((s.sim - max) * scale); z += s.e; }
+  for (const s of scored) s.p = s.e / z;
+  scored.sort((a, b) => b.p - a.p);
+  return scored;
+}
+
+/* ---------------- game ---------------- */
+let mode = 'challenge';
+let target = null;
+let solved = 0;
+let roundStart = 0;
+let running = false;
+const blurtEl = document.getElementById('blurt');
+const glist = document.getElementById('glist');
+const targetWordEl = document.getElementById('targetWord');
+const promptBox = document.getElementById('promptBox');
+const timerEl = document.getElementById('timer');
+const scoreEl = document.getElementById('score');
+const toast = document.getElementById('toast');
+
+function setBlurt(html, pulse) {
+  blurtEl.innerHTML = html;
+  if (pulse) { blurtEl.classList.remove('pulse'); void blurtEl.offsetWidth; blurtEl.classList.add('pulse'); }
+}
+function phrase(top, conf) {
+  const w = `<em>${top}</em>`;
+  if (conf > 0.5) return `It's a ${w}!`;
+  if (conf > 0.28) return `Definitely a… ${w}?`;
+  if (conf > 0.15) return `Looks like a ${w}`;
+  return `Maybe a ${w}? keep going…`;
+}
+function renderGuesses(list) {
+  glist.innerHTML = '';
+  const topN = list.slice(0, 6);
+  topN.forEach((g, i) => {
+    const row = document.createElement('div');
+    row.className = 'grow-item' + (i === 0 ? ' top' : '') + (g.label === target ? ' target' : '');
+    row.innerHTML = `
+      <div class="rank">${i + 1}</div>
+      <div class="label">${g.label}</div>
+      <div class="pct">${Math.round(g.p * 100)}%</div>
+      <div class="bar"><i style="width:${Math.min(100, g.p * 130)}%"></i></div>`;
+    glist.appendChild(row);
+  });
+}
+function newTarget() {
+  target = LABELS[Math.floor(Math.random() * LABELS.length)];
+  targetWordEl.textContent = target;
+  targetWordEl.classList.remove('win');
+  roundStart = performance.now();
+  running = true;
+}
+function win() {
+  running = false;
+  solved++;
+  scoreEl.textContent = solved;
+  targetWordEl.classList.add('win');
+  const t = ((performance.now() - roundStart) / 1000).toFixed(1);
+  toast.innerHTML = `🎉 Got it — ${target}!<small>guessed in ${t}s</small>`;
+  toast.classList.add('show');
+  setBlurt(`Yes! a <em>${target}</em>! 🎉`, true);
+  setTimeout(() => {
+    toast.classList.remove('show');
+    clearBoard();
+    if (mode === 'challenge') newTarget();
+  }, 1700);
+}
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('mChallenge').classList.toggle('active', m === 'challenge');
+  document.getElementById('mFree').classList.toggle('active', m === 'free');
+  clearBoard();
+  if (m === 'challenge') { promptBox.style.visibility = 'visible'; newTarget(); }
+  else { promptBox.style.visibility = 'hidden'; running = false; target = null; }
+}
+document.getElementById('mChallenge').onclick = () => setMode('challenge');
+document.getElementById('mFree').onclick = () => setMode('free');
+document.getElementById('tSkip').onclick = () => { clearBoard(); if (mode === 'challenge') newTarget(); };
+
+/* timer + inference loop */
+function tick() {
+  if (mode === 'challenge' && running && strokes.length) {
+    timerEl.textContent = ((performance.now() - roundStart) / 1000).toFixed(1) + 's';
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+let inferring = false, lastInfer = 0;
+async function inferLoop() {
+  const now = performance.now();
+  const settled = now - lastDraw > 280;
+  const stale = now - lastInfer > 1100;
+  if (ready && !inferring && dirty && strokes.length && (settled || stale)) {
+    inferring = true; dirty = false; lastInfer = now;
+    try {
+      const list = await classify();
+      if (list) {
+        renderGuesses(list);
+        const top = list[0];
+        setBlurt(phrase(top.label, top.p), true);
+        if (mode === 'challenge' && running && top.label === target && top.p > 0.18) win();
+      }
+    } catch (err) {
+      console.error(err);
+    } finally { inferring = false; }
+  }
+  setTimeout(inferLoop, 120);
+}
+
+/* ---------------- boot ---------------- */
+fitCanvas();
+setMode('challenge');
+inferLoop();
+loadModel().catch(err => {
+  console.error(err);
+  setStatus('model failed to load — see console', 'err');
+  setBlurt("couldn't load my eyes 😵 — try reloading");
+});
+</script>
+</body>
+</html>
