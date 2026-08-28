@@ -532,12 +532,59 @@ async function loadModel() {
   setBlurt("ok, show me what you've got!");
 }
 
+/* dedicated inference canvas: pure white bg, bold black strokes, auto-fit + centered.
+   CLIP needs a clear high-contrast sketch — feeding the big cream display canvas
+   downscales thin strokes to near-nothing, which makes guesses collapse to one word. */
+const INF = 256;
+const infCanvas = document.createElement('canvas');
+infCanvas.width = infCanvas.height = INF;
+const ictx = infCanvas.getContext('2d', { willReadFrequently: true });
+
+function strokeBounds() {
+  let minX = 1, minY = 1, maxX = 0, maxY = 0, any = false;
+  for (const s of strokes) for (const p of s.pts) {
+    if (s.erase) continue;
+    any = true;
+    minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+  }
+  return any ? { minX, minY, maxX, maxY } : null;
+}
+
+function renderInference() {
+  ictx.fillStyle = '#ffffff';
+  ictx.fillRect(0, 0, INF, INF);
+  const b = strokeBounds();
+  if (!b) return false;
+  // fit drawing into a padded box, preserving aspect ratio
+  const pad = 0.12 * INF;
+  const bw = Math.max(b.maxX - b.minX, 1e-3), bh = Math.max(b.maxY - b.minY, 1e-3);
+  const scale = Math.min((INF - 2 * pad) / bw, (INF - 2 * pad) / bh);
+  const offX = (INF - bw * scale) / 2 - b.minX * scale;
+  const offY = (INF - bh * scale) / 2 - b.minY * scale;
+  const map = (p) => ({ x: p.x * scale + offX, y: p.y * scale + offY });
+  ictx.lineCap = 'round'; ictx.lineJoin = 'round';
+  for (const s of strokes) {
+    ictx.strokeStyle = s.erase ? '#ffffff' : '#000000';
+    // width in inf-canvas pixels — bounded, NOT multiplied by the fit scale
+    ictx.lineWidth = s.erase ? Math.max(16, s.size * 2.4) : Math.max(4, Math.min(14, s.size));
+    const pts = s.pts;
+    if (!pts.length) continue;
+    const p0 = map(pts[0]);
+    ictx.beginPath(); ictx.moveTo(p0.x, p0.y);
+    for (let i = 1; i < pts.length; i++) { const p = map(pts[i]); ictx.lineTo(p.x, p.y); }
+    if (pts.length === 1) ictx.lineTo(p0.x + 0.1, p0.y + 0.1);
+    ictx.stroke();
+  }
+  return true;
+}
+
 async function classify() {
   if (!ready) return null;
-  const image = await RawImage.fromCanvas
-    ? await RawImage.fromCanvas(pad)
-    : new RawImage(new Uint8ClampedArray(ctx.getImageData(0,0,pad.width,pad.height).data), pad.width, pad.height, 4);
-  const inputs = await processor(image.rgb ? image.rgb() : image);
+  if (!renderInference()) return [];      // blank canvas → no guess
+  const data = ictx.getImageData(0, 0, INF, INF).data;
+  const image = new RawImage(new Uint8ClampedArray(data), INF, INF, 4).rgb();
+  const inputs = await processor(image);
   const { image_embeds } = await visionModel(inputs);
   const iv = l2(image_embeds.tolist()[0]);
   const scored = textEmbeds.map(({ label, vec }) => {
@@ -646,7 +693,7 @@ async function inferLoop() {
     inferring = true; dirty = false; lastInfer = now;
     try {
       const list = await classify();
-      if (list) {
+      if (list && list.length) {
         renderGuesses(list);
         const top = list[0];
         setBlurt(phrase(top.label, top.p), true);
